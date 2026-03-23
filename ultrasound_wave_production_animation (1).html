@@ -1,0 +1,612 @@
+
+<div style="background:#030718;border-radius:12px;overflow:hidden;width:100%;position:relative">
+<canvas id="c" style="display:block;width:100%;height:520px"></canvas>
+<div style="position:absolute;bottom:0;left:0;right:0;height:4px;background:#001a14">
+  <div id="prog" style="height:100%;background:#00e5be;width:0%;transition:none"></div>
+</div>
+<div style="position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center">
+  <button id="btnPlay" style="background:rgba(0,229,190,.15);border:1px solid #00604a;color:#00e5be;font-size:12px;padding:5px 16px;border-radius:6px;cursor:pointer">Pause</button>
+  <button id="btnRestart" style="background:rgba(0,200,224,.1);border:1px solid #003844;color:#00c8e0;font-size:12px;padding:5px 16px;border-radius:6px;cursor:pointer">Restart</button>
+</div>
+<div id="stageLabel" style="position:absolute;top:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#00e5be;font-size:13px;font-weight:500;padding:4px 18px;border-radius:20px;border:1px solid #00604a;white-space:nowrap;letter-spacing:0.04em"></div>
+</div>
+<script>
+const cv=document.getElementById('c');
+const CW=cv.parentElement.offsetWidth, CH=520;
+cv.width=CW*devicePixelRatio; cv.height=CH*devicePixelRatio;
+cv.style.width=CW+'px'; cv.style.height=CH+'px';
+const ctx=cv.getContext('2d');
+ctx.scale(devicePixelRatio,devicePixelRatio);
+
+const W=CW, H=CH;
+
+const NAVY='#030718', TEAL='#00e5be', TEALDIM='#00b899', CYAN='#00c8e0',
+      TEAL2='#007a65', WHITE='#ffffff', GREY='rgba(255,255,255,0.7)',
+      DARK='#060f2a';
+
+const TOTAL_DUR = 62;
+
+const STAGES = [
+  {t:0,   end:6,   label:'Electrical signal applied to crystal'},
+  {t:6,   end:14,  label:'Piezoelectric crystal vibrates'},
+  {t:14,  end:22,  label:'Ultrasound waves generated'},
+  {t:22,  end:32,  label:'Waves propagate through tissue'},
+  {t:32,  end:42,  label:'Echoes reflect from boundaries'},
+  {t:42,  end:52,  label:'Transducer detects returning echoes'},
+  {t:52,  end:62,  label:'Image reconstructed on screen'},
+];
+
+let elapsed=0, lastTime=null, paused=false, raf=null;
+
+function easeInOut(t){return t<0.5?2*t*t:1-2*(1-t)*(1-t);}
+function lerp(a,b,t){return a+(b-a)*t;}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function stageT(t,start,end){return clamp((t-start)/(end-start),0,1);}
+
+function drawBg(){
+  ctx.fillStyle=NAVY;
+  ctx.fillRect(0,0,W,H);
+  // subtle grid
+  ctx.strokeStyle='rgba(0,100,80,0.08)';
+  ctx.lineWidth=0.5;
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+}
+
+function drawLabel(text,x,y,col,size,alpha){
+  ctx.globalAlpha=alpha;
+  ctx.fillStyle=col||TEAL;
+  ctx.font=`500 ${size||13}px "Trebuchet MS",sans-serif`;
+  ctx.textAlign='center';
+  ctx.fillText(text,x,y);
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 1 (0-6s): Electrical signal from generator ────────────
+function drawStage1(t){
+  const a=easeInOut(Math.min(t*2,1));
+  // Generator box
+  const gx=W*0.12, gy=H*0.38, gw=110, gh=60;
+  ctx.globalAlpha=a;
+  ctx.strokeStyle=CYAN; ctx.lineWidth=1.5;
+  ctx.strokeRect(gx,gy,gw,gh);
+  ctx.fillStyle='rgba(0,200,224,0.08)'; ctx.fillRect(gx,gy,gw,gh);
+  drawLabel('Electrical',gx+gw/2,gy+22,CYAN,12,a);
+  drawLabel('Generator',gx+gw/2,gy+38,CYAN,12,a);
+
+  // Animated sine signal travelling right
+  const signalX = lerp(gx+gw+10, W*0.48-20, easeInOut(t/6));
+  ctx.globalAlpha=a;
+  ctx.strokeStyle=CYAN; ctx.lineWidth=2;
+  ctx.beginPath();
+  const sigLen=140*a;
+  for(let px=gx+gw+10;px<gx+gw+10+sigLen;px+=1){
+    const sx=(px-(gx+gw+10))/sigLen;
+    const sy=Math.sin(sx*Math.PI*5)*(14*a);
+    if(px===Math.floor(gx+gw+10)) ctx.moveTo(px,H*0.5+sy);
+    else ctx.lineTo(px,H*0.5+sy);
+  }
+  ctx.stroke();
+  drawLabel('~2-18 MHz AC',gx+gw/2+80,H*0.5-24,GREY,11,a*0.8);
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 2 (6-14s): Piezoelectric crystal vibrating ────────────
+function drawStage2(t){
+  const a=easeInOut(Math.min(t*1.5,1));
+  const cx2=W*0.46, cy2=H*0.5, cw=60, ch=110;
+  // Crystal body
+  ctx.globalAlpha=a;
+
+  // Electrodes top/bottom
+  ctx.fillStyle=TEALDIM;
+  ctx.fillRect(cx2-cw/2-6, cy2-ch/2-12, cw+12, 10);
+  ctx.fillRect(cx2-cw/2-6, cy2+ch/2+2,  cw+12, 10);
+  drawLabel('+',cx2-cw/2-18, cy2-ch/2-4, TEALDIM,14,a);
+  drawLabel('−',cx2-cw/2-18, cy2+ch/2+12, TEALDIM,14,a);
+
+  // Crystal lattice vibrating
+  const vib=Math.sin(t*Math.PI*8)*6*Math.min(t,1); // vibration amplitude
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.strokeRect(cx2-cw/2+vib*0.3, cy2-ch/2, cw-vib*0.6, ch);
+  ctx.fillStyle='rgba(0,229,190,0.07)'; ctx.fillRect(cx2-cw/2+vib*0.3,cy2-ch/2,cw-vib*0.6,ch);
+
+  // Lattice grid inside crystal
+  ctx.strokeStyle='rgba(0,229,190,0.25)'; ctx.lineWidth=0.5;
+  for(let i=1;i<5;i++){
+    ctx.beginPath(); ctx.moveTo(cx2-cw/2+vib*0.3, cy2-ch/2+i*ch/5);
+    ctx.lineTo(cx2+cw/2-vib*0.3, cy2-ch/2+i*ch/5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx2-cw/2+i*cw/5+vib*0.1, cy2-ch/2);
+    ctx.lineTo(cx2-cw/2+i*cw/5+vib*0.1, cy2+ch/2); ctx.stroke();
+  }
+
+  // Vibration arrows
+  const varr=vib*1.2;
+  ctx.globalAlpha=a*Math.abs(Math.sin(t*8));
+  ctx.strokeStyle=TEAL; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(cx2, cy2-ch/2-20+varr); ctx.lineTo(cx2, cy2-ch/2-5+varr);
+  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx2, cy2+ch/2+5+varr); ctx.lineTo(cx2, cy2+ch/2+20+varr);
+  ctx.stroke();
+
+  drawLabel('Piezoelectric',cx2,cy2+ch/2+38,TEAL,12,a);
+  drawLabel('Crystal (PZT)',cx2,cy2+ch/2+53,TEAL,12,a);
+
+  // Voltage waveform label
+  drawLabel('Alternating voltage',cx2, cy2-ch/2-32,'rgba(0,200,224,0.9)',11,a);
+
+  // Vibration frequency label
+  ctx.globalAlpha=a*0.9;
+  ctx.fillStyle='rgba(0,229,190,0.12)';
+  ctx.beginPath(); ctx.roundRect(cx2-70,cy2-18,140,36,6); ctx.fill();
+  ctx.strokeStyle=TEAL2; ctx.lineWidth=0.5; ctx.stroke();
+  drawLabel('Deformation → Vibration',cx2,cy2+5,TEAL,11,a);
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 3 (14-22s): Waves generated, expanding ──────────────
+function drawStage3(t){
+  const a=easeInOut(Math.min(t*1.5,1));
+  // Crystal (static reference)
+  const cx3=W*0.38, cy3=H*0.5, cw=52, ch=100;
+  ctx.globalAlpha=a*0.7;
+  ctx.strokeStyle=TEALDIM; ctx.lineWidth=1;
+  ctx.strokeRect(cx3-cw/2,cy3-ch/2,cw,ch);
+  ctx.fillStyle='rgba(0,229,190,0.06)'; ctx.fillRect(cx3-cw/2,cy3-ch/2,cw,ch);
+  drawLabel('Transducer',cx3,cy3+ch/2+18,TEALDIM,12,a*0.7);
+
+  // Expanding wave arcs propagating right
+  const numWaves=6;
+  for(let w=0;w<numWaves;w++){
+    const wt=((t*1.2-w*0.5)+10)%3.5; // stagger
+    if(wt<0||wt>3) continue;
+    const maxR=240, r=wt/3.5*maxR;
+    const wAlpha=a*(1-wt/3.5)*0.85;
+    ctx.globalAlpha=wAlpha;
+    // Compression arc (bright)
+    ctx.strokeStyle=w%2===0?TEAL:CYAN;
+    ctx.lineWidth=2.5-w*0.15;
+    ctx.beginPath();
+    ctx.arc(cx3+cw/2, cy3, r, -Math.PI*0.5, Math.PI*0.5);
+    ctx.stroke();
+    // Rarefaction arc (dim)
+    ctx.strokeStyle=`rgba(0,100,80,0.4)`;
+    ctx.lineWidth=1;
+    const r2=r-20;
+    if(r2>0){
+      ctx.beginPath();
+      ctx.arc(cx3+cw/2, cy3, r2, -Math.PI*0.5, Math.PI*0.5);
+      ctx.stroke();
+    }
+  }
+
+  // Labels: compression / rarefaction
+  ctx.globalAlpha=a;
+  const lx=cx3+cw/2+90;
+  ctx.fillStyle='rgba(0,229,190,0.12)';
+  ctx.beginPath(); ctx.roundRect(lx-2,cy3-80,160,36,5); ctx.fill();
+  ctx.strokeStyle=TEAL2; ctx.lineWidth=0.5; ctx.stroke();
+  drawLabel('Compression zone',lx+78,cy3-58,TEAL,11,1);
+
+  ctx.fillStyle='rgba(0,120,80,0.08)';
+  ctx.beginPath(); ctx.roundRect(lx-2,cy3+46,160,36,5); ctx.fill();
+  ctx.stroke();
+  drawLabel('Rarefaction zone',lx+78,cy3+68,'#5dcaa5',11,1);
+
+  // Frequency arrow
+  drawLabel('>20,000 Hz',cx3+4,cy3-ch/2-22,CYAN,12,a*0.9);
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 4 (22-32s): Propagation through tissue layers ─────────
+function drawStage4(t){
+  const a=easeInOut(Math.min(t*1.5,1));
+  const startX=W*0.08, layerW=W*0.78;
+  const layerH=46;
+
+  const layers=[
+    {name:'Skin',color:'#1d3a2a',border:'#00b899',speed:'1540 m/s'},
+    {name:'Fat',color:'#14302a',border:'#00a085',speed:'1450 m/s'},
+    {name:'Muscle',color:'#0d2a22',border:'#00c8a0',speed:'1580 m/s'},
+    {name:'Liver / Organ',color:'#0a2018',border:'#00e5be',speed:'1550 m/s'},
+  ];
+
+  layers.forEach((l,i)=>{
+    const ly=H*0.28+i*(layerH+4);
+    ctx.globalAlpha=a;
+    ctx.fillStyle=l.color; ctx.fillRect(startX,ly,layerW,layerH);
+    ctx.strokeStyle=l.border; ctx.lineWidth=1;
+    ctx.strokeRect(startX,ly,layerW,layerH);
+    drawLabel(l.name,startX+52,ly+layerH/2+5,l.border,12,a);
+    drawLabel(l.speed,startX+layerW-42,ly+layerH/2+5,'rgba(255,255,255,0.5)',11,a);
+  });
+
+  // Transducer on left
+  const ty=H*0.28, th=layers.length*(layerH+4)-4;
+  ctx.globalAlpha=a;
+  ctx.fillStyle='rgba(0,229,190,0.1)';
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.roundRect(startX-32,ty,28,th,4); ctx.fill(); ctx.stroke();
+  drawLabel('T',startX-18,ty+th/2+5,TEAL,12,a);
+
+  // Moving wavefront
+  const wfProgress=((t*1.0)%3)/3;
+  const wfX=startX+wfProgress*layerW;
+  ctx.globalAlpha=a*0.9;
+  ctx.strokeStyle=TEAL; ctx.lineWidth=2.5;
+  ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(wfX,H*0.28-8); ctx.lineTo(wfX,H*0.28+layers.length*(layerH+4)+8);
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Trailing waves (multiple)
+  for(let w=1;w<=3;w++){
+    const wxf=startX+((wfProgress-w*0.12+3)%3)/3*layerW;
+    ctx.globalAlpha=a*(0.4-w*0.1);
+    ctx.strokeStyle=TEALDIM; ctx.lineWidth=1;
+    ctx.setLineDash([3,6]);
+    ctx.beginPath(); ctx.moveTo(wxf,H*0.28); ctx.lineTo(wxf,H*0.28+layers.length*(layerH+4));
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // Arrow & label
+  ctx.globalAlpha=a;
+  drawLabel('Wave propagation →',W*0.5,H*0.28+layers.length*(layerH+4)+28,TEAL,12,a);
+
+  // Speed of sound callout
+  ctx.fillStyle='rgba(0,229,190,0.08)';
+  ctx.beginPath(); ctx.roundRect(W*0.62,H*0.15,180,36,6); ctx.fill();
+  ctx.strokeStyle=TEAL2; ctx.lineWidth=0.5; ctx.stroke();
+  drawLabel('Speed in tissue ~1540 m/s',W*0.71,H*0.15+23,TEAL,11,a);
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 5 (32-42s): Reflections from boundaries ───────────────
+function drawStage5(t){
+  const a=easeInOut(Math.min(t*1.5,1));
+  const startX=W*0.08, layerW=W*0.78;
+  const layerH=46;
+
+  const layers=[
+    {name:'Skin',color:'#1d3a2a',border:'#00b899'},
+    {name:'Fat',color:'#14302a',border:'#00a085'},
+    {name:'Muscle',color:'#0d2a22',border:'#00c8a0'},
+    {name:'Organ boundary',color:'#0a2018',border:'#00e5be'},
+  ];
+  layers.forEach((l,i)=>{
+    const ly=H*0.28+i*(layerH+4);
+    ctx.globalAlpha=a;
+    ctx.fillStyle=l.color; ctx.fillRect(startX,ly,layerW,layerH);
+    ctx.strokeStyle=l.border; ctx.lineWidth=0.5; ctx.strokeRect(startX,ly,layerW,layerH);
+    drawLabel(l.name,startX+52,ly+layerH/2+5,l.border,12,a);
+  });
+
+  // Transducer
+  const ty=H*0.28, th=layers.length*(layerH+4)-4;
+  ctx.globalAlpha=a*0.7;
+  ctx.fillStyle='rgba(0,229,190,0.1)';
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.roundRect(startX-32,ty,28,th,4); ctx.fill(); ctx.stroke();
+  drawLabel('T',startX-18,ty+th/2+5,TEAL,12,a);
+
+  // Draw incident pulses going RIGHT
+  const nc=4;
+  for(let i=0;i<nc;i++){
+    const phase=((t*0.9-i*0.4)+10)%4;
+    if(phase<0||phase>3.5) continue;
+    // Reaches boundary i at phase ~1
+    const boundaryX=startX+(i+1)/(nc)*layerW*0.85;
+    let px;
+    if(phase<1) { px=startX+phase/1*(boundaryX-startX); }
+    else { continue; }
+    ctx.globalAlpha=a*0.85;
+    ctx.strokeStyle=TEAL; ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.moveTo(px,ty); ctx.lineTo(px,ty+th);
+    ctx.stroke();
+  }
+
+  // Echo pulses bouncing BACK
+  for(let i=0;i<nc;i++){
+    const phase=((t*0.9-i*0.4-1.0)+10)%4;
+    if(phase<0||phase>2.5) continue;
+    const boundaryX=startX+(i+1)/(nc)*layerW*0.85;
+    const ex=boundaryX-phase/2.5*(boundaryX-startX);
+    ctx.globalAlpha=a*(0.9-i*0.1);
+    ctx.strokeStyle=CYAN; ctx.lineWidth=1.8;
+    ctx.setLineDash([5,3]);
+    ctx.beginPath(); ctx.moveTo(ex,ty); ctx.lineTo(ex,ty+th); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Flash at boundary
+    if(phase<0.15){
+      ctx.globalAlpha=a*0.7;
+      ctx.fillStyle='rgba(0,229,190,0.5)';
+      ctx.beginPath();
+      ctx.arc(boundaryX,ty+th/2,12,0,Math.PI*2); ctx.fill();
+    }
+  }
+
+  // Echo label
+  ctx.globalAlpha=a;
+  drawLabel('← Returning echoes',W*0.62,H*0.28+layers.length*(layerH+4)+28,CYAN,12,a);
+  drawLabel('Incident waves →',W*0.3,H*0.28+layers.length*(layerH+4)+28,TEAL,12,a);
+
+  // Impedance callout
+  ctx.fillStyle='rgba(0,200,224,0.08)';
+  ctx.beginPath(); ctx.roundRect(W*0.6,H*0.14,200,38,6); ctx.fill();
+  ctx.strokeStyle='#003844'; ctx.lineWidth=0.5; ctx.stroke();
+  drawLabel('Acoustic impedance mismatch',W*0.70,H*0.14+23,CYAN,11,a);
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 6 (42-52s): Transducer detects echoes ─────────────────
+function drawStage6(t){
+  const a=easeInOut(Math.min(t*1.5,1));
+
+  // Transducer
+  const tx2=W*0.15, ty2=H*0.3, tw=80, tth=180;
+  ctx.globalAlpha=a;
+  ctx.fillStyle='rgba(0,229,190,0.08)';
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.roundRect(tx2,ty2,tw,tth,6); ctx.fill(); ctx.stroke();
+  // Crystal inside
+  ctx.fillStyle='rgba(0,229,190,0.18)';
+  ctx.fillRect(tx2+8,ty2+tth/2-20,tw-16,40);
+  drawLabel('Transducer',tx2+tw/2,ty2+tth+18,TEAL,12,a);
+  drawLabel('Crystal',tx2+tw/2,ty2+tth/2+5,TEAL,11,a*0.8);
+
+  // Echo returns arriving at crystal
+  const numEch=5;
+  for(let e=0;e<numEch;e++){
+    const phase=((t*1.1-e*0.3)+10)%3;
+    if(phase>2.2) continue;
+    const ex2=tx2+tw+30+phase/(2.2)*(W*0.5);
+    ctx.globalAlpha=a*(1-phase/2.2)*0.85;
+    ctx.strokeStyle=CYAN; ctx.lineWidth=2;
+    ctx.setLineDash([5,4]);
+    ctx.beginPath(); ctx.moveTo(ex2,ty2+20); ctx.lineTo(ex2,ty2+tth-20);
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // A-scan waveform being built on right
+  const asx=W*0.55, asy=H*0.25, asw=W*0.38, ash=H*0.5;
+  ctx.globalAlpha=a*0.9;
+  ctx.fillStyle='rgba(4,8,22,0.8)';
+  ctx.beginPath(); ctx.roundRect(asx,asy,asw,ash,6); ctx.fill();
+  ctx.strokeStyle=TEAL2; ctx.lineWidth=0.8; ctx.stroke();
+
+  // A-scan signal
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.beginPath();
+  const scanProgress=Math.min(t/10*1.2,1);
+  const drawW=asw*scanProgress;
+  for(let px=0;px<=drawW;px+=1){
+    const nx=px/asw;
+    let amp=5;
+    // Echo spikes at boundaries
+    [0.15,0.30,0.55,0.78].forEach(bnd=>{
+      const d=Math.abs(nx-bnd);
+      if(d<0.04) amp+=80*Math.exp(-d*d*2000)*Math.sin(d*800);
+    });
+    const sy=asy+ash/2+amp;
+    if(px===0) ctx.moveTo(asx+px,sy); else ctx.lineTo(asx+px,sy);
+  }
+  ctx.stroke();
+
+  drawLabel('A-scan output',asx+asw/2,asy-14,TEAL,12,a);
+
+  // Time axis label
+  drawLabel('Time (depth) →',asx+asw/2,asy+ash+18,'rgba(255,255,255,0.55)',11,a);
+
+  // Voltage label
+  ctx.save(); ctx.translate(asx-14,asy+ash/2);
+  ctx.rotate(-Math.PI/2);
+  drawLabel('Voltage',0,5,'rgba(255,255,255,0.4)',10,a);
+  ctx.restore();
+
+  ctx.globalAlpha=1;
+}
+
+// ── Stage 7 (52-62s): Image reconstruction on screen ────────────
+function drawStage7(t){
+  const a=easeInOut(Math.min(t*1.5,1));
+  const progress=Math.min(t/10,1);
+
+  // Screen frame
+  const sx2=W*0.08, sy2=H*0.1, sw2=W*0.56, sh2=H*0.78;
+  ctx.globalAlpha=a;
+  ctx.fillStyle='#020810';
+  ctx.beginPath(); ctx.roundRect(sx2,sy2,sw2,sh2,8); ctx.fill();
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.roundRect(sx2,sy2,sw2,sh2,8); ctx.stroke();
+  // Screen glow
+  ctx.strokeStyle='rgba(0,229,190,0.15)'; ctx.lineWidth=4;
+  ctx.beginPath(); ctx.roundRect(sx2-2,sy2-2,sw2+4,sh2+4,10); ctx.stroke();
+
+  // B-mode scan fan being built
+  const fanCX=sx2+sw2*0.45, fanCY=sy2+30;
+  const fanR=sh2*0.85*progress;
+  const fanAngle=Math.PI*0.7;
+
+  // Fan background
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(fanCX,fanCY);
+  ctx.arc(fanCX,fanCY,fanR,-fanAngle/2,fanAngle/2);
+  ctx.closePath();
+  ctx.clip();
+
+  // Tissue scan lines
+  const numRays=50;
+  for(let r=0;r<numRays;r++){
+    const ang=-fanAngle/2+r/numRays*fanAngle;
+    const rayLen=fanR;
+    for(let d=0;d<rayLen;d+=2){
+      const bri=Math.random()*60+10;
+      // Bright echoes at tissue boundaries
+      let boost=0;
+      [0.22,0.42,0.65,0.82].forEach(bd=>{ if(Math.abs(d/rayLen-bd)<0.025) boost=180*Math.exp(-Math.pow(d/rayLen-bd,2)*4000); });
+      const g=Math.floor(bri+boost);
+      ctx.fillStyle=`rgb(0,${Math.floor(g*0.85)},${Math.floor(g*0.65)})`;
+      const px=fanCX+Math.cos(ang)*d;
+      const py=fanCY+Math.sin(ang)*d;
+      ctx.fillRect(px,py,2,2);
+    }
+  }
+  ctx.restore();
+
+  // Fan outline
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1; ctx.globalAlpha=a*0.7;
+  ctx.beginPath(); ctx.moveTo(fanCX,fanCY);
+  ctx.arc(fanCX,fanCY,fanR,-fanAngle/2,fanAngle/2);
+  ctx.closePath(); ctx.stroke();
+
+  // Scan line sweeping
+  const sweepAng=-fanAngle/2+((t*1.5)%(fanAngle));
+  ctx.globalAlpha=a*0.6;
+  ctx.strokeStyle=TEAL; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(fanCX,fanCY);
+  ctx.lineTo(fanCX+Math.cos(sweepAng)*fanR, fanCY+Math.sin(sweepAng)*fanR);
+  ctx.stroke();
+
+  // Depth scale
+  ctx.globalAlpha=a*0.7;
+  for(let d=0;d<5;d++){
+    const dy=sy2+30+d*(sh2-30)*0.19;
+    ctx.fillStyle='rgba(0,229,190,0.4)';
+    ctx.fillRect(sx2+4,dy,14,1);
+    drawLabel(`${d*2}cm`,sx2+26,dy+4,'rgba(0,229,190,0.6)',9,1);
+  }
+
+  // Right panel: controls & data
+  const rpx=W*0.67, rpy=H*0.1, rpw=W*0.29, rph=H*0.78;
+  ctx.globalAlpha=a;
+  ctx.fillStyle='rgba(4,8,22,0.9)';
+  ctx.beginPath(); ctx.roundRect(rpx,rpy,rpw,rph,8); ctx.fill();
+  ctx.strokeStyle=TEAL2; ctx.lineWidth=0.8; ctx.stroke();
+
+  // Mode label
+  ctx.fillStyle='rgba(0,229,190,0.15)';
+  ctx.fillRect(rpx+8,rpy+8,rpw-16,28);
+  ctx.strokeStyle=TEAL; ctx.lineWidth=0.5; ctx.strokeRect(rpx+8,rpy+8,rpw-16,28);
+  drawLabel('B-MODE',rpx+rpw/2,rpy+27,TEAL,13,a);
+
+  // Readouts
+  const readouts=[
+    ['Freq','7.5 MHz',TEAL],['Depth','14 cm',TEALDIM],['Gain','52 dB',CYAN],
+    ['TI','0.3',TEAL],['MI','0.6',TEALDIM],['Frame','38 fps',CYAN],
+  ];
+  readouts.forEach(([k,v,c],i)=>{
+    const ry=rpy+52+i*42;
+    ctx.globalAlpha=a*Math.min(progress*3-i*0.3,1)*0.95;
+    ctx.fillStyle='rgba(0,229,190,0.05)'; ctx.fillRect(rpx+8,ry,rpw-16,34);
+    ctx.strokeStyle='rgba(0,100,80,0.3)'; ctx.lineWidth=0.5; ctx.strokeRect(rpx+8,ry,rpw-16,34);
+    drawLabel(k,rpx+rpw*0.28,ry+14,'rgba(255,255,255,0.5)',11,1);
+    drawLabel(v,rpx+rpw*0.28,ry+28,c,13,1);
+  });
+
+  // Screen label
+  ctx.globalAlpha=a;
+  drawLabel('Real-time B-mode image',sx2+sw2/2,sy2+sh2+20,TEAL,13,a);
+  ctx.globalAlpha=1;
+}
+
+function getCurrentStage(t){
+  for(let i=STAGES.length-1;i>=0;i--){
+    if(t>=STAGES[i].t) return i;
+  }
+  return 0;
+}
+
+function drawPhaseHeader(t){
+  const si=getCurrentStage(t);
+  const s=STAGES[si];
+  const localT=stageT(t,s.t,s.end);
+  const alpha=localT<0.15?localT/0.15:(localT>0.85?(1-(localT-0.85)/0.15):1);
+
+  // Progress dots
+  const dotY=H-28;
+  STAGES.forEach((st,i)=>{
+    const done=i<si, active=i===si;
+    ctx.globalAlpha=0.9;
+    ctx.fillStyle=done?TEALDIM:(active?TEAL:'rgba(0,229,190,0.2)');
+    ctx.beginPath(); ctx.arc(W/2-(STAGES.length-1)*14+i*28, dotY, active?6:4, 0,Math.PI*2);
+    ctx.fill();
+  });
+
+  document.getElementById('stageLabel').textContent=s.label;
+  document.getElementById('prog').style.width=((t/TOTAL_DUR)*100).toFixed(1)+'%';
+  ctx.globalAlpha=1;
+}
+
+// Transition overlay
+function drawTransition(t){
+  const si=getCurrentStage(t);
+  const s=STAGES[si];
+  const localT=stageT(t,s.t,s.end);
+  if(localT<0.07&&si>0){
+    ctx.globalAlpha=(0.07-localT)/0.07*0.5;
+    ctx.fillStyle='#030718'; ctx.fillRect(0,0,W,H);
+    ctx.globalAlpha=1;
+  }
+}
+
+// Title card intro (first 1.5s)
+function drawIntro(t){
+  if(t>2.5) return;
+  const alpha=t<1.5?1:1-(t-1.5)/1;
+  ctx.globalAlpha=alpha;
+  ctx.fillStyle='rgba(3,7,24,0.92)'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=TEAL;
+  ctx.font='bold 28px "Trebuchet MS",sans-serif';
+  ctx.textAlign='center';
+  ctx.fillText('How Ultrasound Waves are Produced',W/2,H/2-18);
+  ctx.fillStyle='rgba(0,200,224,0.85)';
+  ctx.font='500 15px "Trebuchet MS",sans-serif';
+  ctx.fillText('Piezoelectric Effect  ·  Wave Propagation  ·  Echo Detection  ·  Image Formation',W/2,H/2+16);
+  ctx.globalAlpha=1;
+}
+
+function render(ts){
+  if(lastTime===null) lastTime=ts;
+  if(!paused){
+    const dt=(ts-lastTime)/1000;
+    elapsed=Math.min(elapsed+dt, TOTAL_DUR);
+    if(elapsed>=TOTAL_DUR){ elapsed=0; } // loop
+  }
+  lastTime=ts;
+
+  ctx.clearRect(0,0,W,H);
+  drawBg();
+
+  const t=elapsed;
+  const si=getCurrentStage(t);
+
+  // Draw current + previous stage for overlap effect
+  if(si===0) drawStage1(stageT(t,0,6)*6);
+  if(si===1) drawStage2(stageT(t,6,14)*8);
+  if(si===2) drawStage3(stageT(t,14,22)*8);
+  if(si===3) drawStage4(stageT(t,22,32)*10);
+  if(si===4) drawStage5(stageT(t,32,42)*10);
+  if(si===5) drawStage6(stageT(t,42,52)*10);
+  if(si===6) drawStage7(stageT(t,52,62)*10);
+
+  drawTransition(t);
+  drawIntro(t);
+  drawPhaseHeader(t);
+
+  raf=requestAnimationFrame(render);
+}
+
+document.getElementById('btnPlay').addEventListener('click',()=>{
+  paused=!paused;
+  if(!paused) lastTime=null;
+  document.getElementById('btnPlay').textContent=paused?'Play':'Pause';
+});
+document.getElementById('btnRestart').addEventListener('click',()=>{
+  elapsed=0; lastTime=null; paused=false;
+  document.getElementById('btnPlay').textContent='Pause';
+});
+
+raf=requestAnimationFrame(render);
+</script>
